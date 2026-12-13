@@ -2,15 +2,20 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
 async function request(path, options = {}) {
   const token = localStorage.getItem("token");
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    },
-    credentials: "include",
-  });
+  let res;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      },
+      credentials: "include",
+    });
+  } catch (err) {
+    throw new Error(`Network error: unable to reach the backend. Make sure the backend server is running at ${BASE_URL || "http://localhost:8080"}.`);
+  }
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
@@ -79,5 +84,8 @@ export const uploadFile = (file, path = "uploads") => {
       throw new Error(`${res.status} ${res.statusText}: ${text}`);
     }
     return res.json();
+  }).catch((err) => {
+    if (err.message && err.message.startsWith("Network error")) throw err;
+    throw new Error(`Network error: unable to reach the backend for file upload.`);
   });
 };

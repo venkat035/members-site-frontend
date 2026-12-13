@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api, walletApi, transferApi, bankApi, withdrawalApi, sectionApi, adminApi, uploadFile } from "./api";
 import Admin from "./Admin.jsx";
+import Home from "./Home.jsx";
 
 const Text = ({ children }) => <div className="prose">{children}</div>;
 
@@ -15,15 +16,21 @@ function Brand({ s }) {
 
 async function submitAuth(mode, fields, resetToken) {
   if (mode === "forgot") {
-    const result = await api("/api/auth/forgot-password", { method: "POST", body: { email: fields.email } });
+    const result = await api("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email: fields.email }),
+    });
     return { kind: "message", nextMode: "sent", message: result.message };
   }
   if (mode === "reset") {
     if (fields.password !== fields.confirmPassword) throw new Error("Passwords do not match");
-    await api("/api/auth/reset-password", { method: "POST", body: { token: resetToken, newPassword: fields.password } });
+    await api("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token: resetToken, newPassword: fields.password }),
+    });
     return { kind: "message", nextMode: "login", message: "Password reset. You can now sign in.", clearUrl: true };
   }
-  return { kind: "authenticated", user: await api(`/api/auth/${mode}`, { method: "POST", body: fields }) };
+  return { kind: "authenticated", user: await api(`/api/auth/${mode}`, { method: "POST", body: JSON.stringify(fields) }) };
 }
 
 function AuthFields({ mode, fields, set }) {    
@@ -123,13 +130,13 @@ function Account({ user, onProfile }) {
   const [msg, setMsg] = useState("");
   const saveProfile = async (e) => {
     e.preventDefault();
-    try { const updated = await api("/api/auth/profile", { method: "PUT", body: profile }); onProfile(updated); setMsg("Profile saved."); }
+    try { const updated = await api("/api/auth/profile", { method: "PUT", body: JSON.stringify(profile) }); onProfile(updated); setMsg("Profile saved."); }
     catch (error_) { setMsg(error_.message); }
   };
   const submit = async (e) => {
     e.preventDefault();
     try {
-      await api("/api/auth/change-password", { method: "POST", body: f });
+      await api("/api/auth/change-password", { method: "POST", body: JSON.stringify(f) });
       setMsg("Password changed.");
       setF({ oldPassword: "", newPassword: "" });
     } catch (error_) { setMsg(error_.message); }
@@ -741,10 +748,7 @@ function Site({ s, user, onLogout, onProfile }) {
   };
 
   const content = activeTab === "home" ? (
-    <>
-      {loading ? <div className="text-center py-5">Loading...</div> : sections.map(renderSection)}
-      {s.thank_you_text && <div className="thanks">{s.thank_you_text}</div>}
-    </>
+    <Home user={user} />
   ) : activeTab === "wallet" ? (
     <Wallet user={user} />
   ) : activeTab === "transfers" ? (
@@ -765,7 +769,7 @@ function Site({ s, user, onLogout, onProfile }) {
         <div className="container d-flex justify-content-between align-items-center py-2">
           <Brand s={s} />
           <div className="small">
-            {user.displayName} <button className="btn btn-sm btn-outline-light ms-2" onClick={onLogout}>Log out</button>
+            {user.displayName || user.userId} <button className="btn btn-sm btn-outline-light ms-2" onClick={onLogout}>Log out</button>
           </div>
         </div>
         <nav className="container tabs" aria-label="Sections">
@@ -790,6 +794,7 @@ function Site({ s, user, onLogout, onProfile }) {
 export default function App() {
   const [settings, setSettings] = useState({});
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem("user") || "null"));
+  const [showWelcome, setShowWelcome] = useState(false);
 
   useEffect(() => { api("/api/public/settings").then(setSettings).catch(() => {}); }, []);
   useEffect(() => { document.title = settings.site_title || "Krest Victory"; }, [settings]);
@@ -798,8 +803,9 @@ export default function App() {
     localStorage.setItem("token", u.token);
     localStorage.setItem("user", JSON.stringify(u));
     setUser(u);
+    setShowWelcome(true);
   };
-  const logout = () => { localStorage.clear(); setUser(null); };
+  const logout = () => { localStorage.clear(); setUser(null); setShowWelcome(false); };
 
   const updateProfile = (profile) => {
     const updated = { ...user, ...profile };
@@ -807,5 +813,19 @@ export default function App() {
     setUser(updated);
   };
 
-  return user ? <Site s={settings} user={user} onLogout={logout} onProfile={updateProfile} /> : <Auth s={settings} onAuth={login} />;
+  return (
+    <>
+      {user && showWelcome && (
+        <div className="modal-overlay" onClick={() => setShowWelcome(false)}>
+          <div className="modal-card card-plain" onClick={e => e.stopPropagation()}>
+            <div className="brand-crest" aria-hidden="true" style={{ fontSize: "3rem", marginBottom: "1rem" }}>KV</div>
+            <h2 className="h4 mb-3">Welcome back, {user.displayName || user.userId}</h2>
+            <p className="mb-4">You're logged in to {settings.site_title || "Krest Victory"}. Your dashboard is ready.</p>
+            <button type="button" className="btn btn-main w-100" onClick={() => setShowWelcome(false)}>Continue</button>
+          </div>
+        </div>
+      )}
+      {user ? <Site s={settings} user={user} onLogout={logout} onProfile={updateProfile} /> : <Auth s={settings} onAuth={login} />}
+    </>
+  );
 }
